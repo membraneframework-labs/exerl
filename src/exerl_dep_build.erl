@@ -70,7 +70,7 @@ make_record(RefOtp, Commit, Timestamp, Sha256Sum) ->
 expand_record(Build = #build{name = RefOtp}) ->
     case string:split(RefOtp, "-otp-") of
         [Ref, Otp] ->
-            VersionRaw = list_to_binary(string:trim(Ref, leading, "v")),
+            VersionRaw = unicode:characters_to_binary(string:trim(Ref, leading, "v")),
             case rebar_semver:parse_version(VersionRaw) of
                 {ok, Version} ->
                     {true, Build#build{
