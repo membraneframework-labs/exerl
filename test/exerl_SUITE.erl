@@ -7,6 +7,7 @@
 -export([
     compiled_sources/1,
     dependency_order/1,
+    fresh_mix_home/1,
     mix_dependencies/1,
     consolidated_protocols/1,
     stale_dependency_protocol/1,
@@ -25,6 +26,7 @@ all() ->
     [
         compiled_sources,
         dependency_order,
+        fresh_mix_home,
         mix_dependencies,
         consolidated_protocols,
         stale_dependency_protocol,
@@ -33,31 +35,7 @@ all() ->
 
 -spec init_per_suite(config()) -> config().
 init_per_suite(Config) ->
-    Source = proplists:get_value(source, ?MODULE:module_info(compile)),
-    Root = filename:dirname(filename:dirname(Source)),
-    Project = filename:join(?config(priv_dir, Config), "exerl_test"),
-    Fixture = filename:join(?config(data_dir, Config), "exerl_test"),
-    filelib:fold_files(
-        Fixture,
-        ".*",
-        true,
-        fun(Path, ok) ->
-            Relative = lists:nthtail(length(filename:split(Fixture)), filename:split(Path)),
-            Target = filename:join([Project | Relative]),
-            ok = filelib:ensure_dir(Target),
-            {ok, _} = file:copy(Path, Target),
-            ok
-        end,
-        ok
-    ),
-    Checkout = filename:join([Project, "_checkouts", "exerl"]),
-    ok = filelib:ensure_dir(Checkout),
-    ok = file:make_symlink(Root, Checkout),
-    {ok, _} = file:copy(
-        filename:join(Root, "rebar.config.script"),
-        filename:join(Project, "rebar.config.script")
-    ),
-    select_elixir(Project),
+    Project = prepare_project("exerl_test", Config),
     Rebar = os:find_executable("rebar3"),
     Output = run_output(Rebar, ["compile"], Project, []),
     [{project, Project}, {rebar, Rebar}, {compile_output, Output} | Config].
@@ -87,6 +65,28 @@ dependency_order(Config) ->
     % Mix dependencies among each other
     ?assert(Position("thousand_island") < Position("bandit")),
     ?assert(Position("plug") < Position("phoenix")).
+
+-doc """
+Hex is installed while the first Mix dependency is built, on a machine that never ran
+Mix, and stays usable for the next ones.
+""".
+-spec fresh_mix_home(config()) -> ok.
+fresh_mix_home(Config) ->
+    % plug_crypto has no dependencies, so Mix does not ask Hex about any while it is
+    % built first. plug has some, so its build needs modules of Hex not loaded so far.
+    Project = prepare_project("fresh_mix_home", Config),
+    Home = fun(Name) ->
+        filename:join([?config(priv_dir, Config), "fresh_mix_home_homes", Name])
+    end,
+    run(
+        ?config(rebar, Config),
+        ["compile"],
+        Project,
+        [{"MIX_HOME", Home("mix")}, {"HEX_HOME", Home("hex")}]
+    ),
+    ?assertMatch([_], filelib:wildcard(filename:join([Home("mix"), "archives", "hex-*"]))),
+    Lib = filename:join([Project, "_build", "default", "lib"]),
+    ?assert(filelib:is_regular(filename:join([Lib, "plug", "ebin", "plug.app"]))).
 
 -doc "Build both Rebar and Mix dependencies and generate loadable OTP applications.".
 -spec mix_dependencies(config()) -> ok.
@@ -153,15 +153,44 @@ release(Config) ->
         [{"ROOTDIR", Release}, {"BINDIR", BinDir}, {"EMU", "beam"}, {"PROGNAME", "erl"}]
     ).
 
+% Copy a consumer project from the data directory and make it use this checkout of exerl.
+prepare_project(Name, Config) ->
+    Source = proplists:get_value(source, ?MODULE:module_info(compile)),
+    Root = filename:dirname(filename:dirname(Source)),
+    Project = filename:join(?config(priv_dir, Config), Name),
+    Fixture = filename:join(?config(data_dir, Config), Name),
+    filelib:fold_files(
+        Fixture,
+        ".*",
+        true,
+        fun(Path, ok) ->
+            Relative = lists:nthtail(length(filename:split(Fixture)), filename:split(Path)),
+            Target = filename:join([Project | Relative]),
+            ok = filelib:ensure_dir(Target),
+            {ok, _} = file:copy(Path, Target),
+            ok
+        end,
+        ok
+    ),
+    Checkout = filename:join([Project, "_checkouts", "exerl"]),
+    ok = filelib:ensure_dir(Checkout),
+    ok = file:make_symlink(Root, Checkout),
+    {ok, _} = file:copy(
+        filename:join(Root, "rebar.config.script"),
+        filename:join(Project, "rebar.config.script")
+    ),
+    select_elixir(Project),
+    Project.
+
 lib_dir(Config) ->
     filename:join([?config(project, Config), "_build", "default", "lib"]).
 
 select_elixir(Project) ->
-    case os:getenv("EXERL_TEST_ELIXIR") of
+    LockFile = filename:join(Project, "rebar.lock"),
+    case os:getenv("EXERL_TEST_ELIXIR") =/= false andalso filelib:is_regular(LockFile) of
         false ->
             ok;
-        _ ->
-            LockFile = filename:join(Project, "rebar.lock"),
+        true ->
             {ok, [{Format, Locks} | Metadata]} = file:consult(LockFile),
             Selected = [
                 Lock

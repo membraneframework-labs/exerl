@@ -72,8 +72,7 @@ generate_metadata(Dir) ->
         ok = file:set_cwd(Dir),
         ?Mix:env(prod),
         ?ProjectStack:on_clean_slate(fun() ->
-            ?Task:run(~"local.hex", [~"--force", ~"--if-missing"]),
-            'Elixir.Mix.Local':append_archives(),
+            exerl_util:ensure_hex(),
             ?Code:put_compiler_option(no_warn_undefined, all),
             Modules = ?Code:compile_file(~"mix.exs"),
             try

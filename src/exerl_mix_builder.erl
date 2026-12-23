@@ -19,6 +19,8 @@ do_build(AppInfo) ->
     % already. To ensure this, we just force-load all modules that we just
     % compiled.
     exerl_util:ensure_elixir(),
+    rebar_api:debug("Ensuring hex is installed...", []),
+    exerl_util:ensure_hex(),
 
     CodePath = code:get_path(),
     LoadedModules = [M || {M, _} <- code:all_loaded()],
@@ -32,9 +34,6 @@ do_build(AppInfo) ->
     ok = file:set_cwd(NewCwd),
     try
         ?ProjectStack:on_clean_slate(fun() ->
-            rebar_api:debug("Ensuring hex is installed...", []),
-            ?Task:run(<<"local.hex">>, [<<"--force">>, <<"--if-missing">>]),
-
             rebar_api:debug("Loading mix.exs...", []),
 
             load_mix_exs(),

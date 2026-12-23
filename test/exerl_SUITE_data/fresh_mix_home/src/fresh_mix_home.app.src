@@ -1,0 +1,8 @@
+{application, fresh_mix_home, [
+    {description, "Consumer of a Mix dependency that has dependencies of its own"},
+    {vsn, "0.0.1"},
+    {registered, []},
+    {applications, [kernel, stdlib, plug]},
+    {env, []},
+    {modules, []}
+]}.

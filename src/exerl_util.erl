@@ -4,6 +4,7 @@
 
 -export([
     ensure_elixir/0,
+    ensure_hex/0,
     ensure_started/1,
     ensure_loaded/1,
     ensure_string/1
@@ -52,6 +53,19 @@ ensure_elixir() ->
     exerl_mix_converger:register(),
     ?Scm:prepend(exerl_mix_scm),
 
+    ok.
+
+-doc """
+Install Hex if Mix cannot load it, and put it on the code path.
+
+Mix only adds its archives to the code path when it starts, so an archive that is
+installed later has to be added by hand. Call this before taking a snapshot of the
+code path that is restored afterwards, or the restore drops Hex again.
+""".
+-spec ensure_hex() -> ok.
+ensure_hex() ->
+    'Elixir.Mix.Tasks.Local.Hex':run([~"--force", ~"--if-missing"]),
+    'Elixir.Mix.Local':append_archives(),
     ok.
 
 -spec ensure_loaded([binary()]) -> ok.
