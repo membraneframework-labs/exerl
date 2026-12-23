@@ -71,6 +71,30 @@ Interactive Elixir (1.16.2) - press Ctrl+C to exit (type h() ENTER for help)
 iex(1)>
 ```
 
+## Libraries published to Hex
+
+A library can bring in exerl and its Mix dependencies for the projects that depend on
+it, so that those need neither exerl nor Elixir in their own `rebar.config`. Rebar
+installs the plugins a dependency declares and applies them to everything below it.
+
+Elixir itself cannot be in `deps` of such a library. Rebar takes the dependencies of a
+Hex package from the registry, which only knows Hex packages, so the `ex` dependency
+is lost, and `rebar3 hex publish` refuses a package that has one. Add Elixir to a Mix
+dependency with an override instead. Rebar reads `overrides` from the `rebar.config`
+of a Hex package, and applies them when the library is built on its own as well:
+
+```erlang
+{plugins, [exerl]}.
+
+{deps, [
+    {some_mix_package, "1.0.0"}
+]}.
+
+{overrides, [
+    {add, some_mix_package, [{deps, [{elixir_full, {ex, "1.19"}}]}]}
+]}.
+```
+
 ## Tests
 
 Run `just test` (or `rebar3 do eunit, ct`). The Common Test suite builds the
