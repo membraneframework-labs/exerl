@@ -46,7 +46,7 @@ build(AppInfo) ->
                 <<"--from-mix-deps-compile">>,
                 <<"--no-archives-check">>,
                 <<"--no-warnings-as-errors">>,
-                <<"--no-code-path-pruning">>,
+                <<"--no-prune-code-paths">>,
                 <<"--no-protocol-consolidation">>
             ]),
 
