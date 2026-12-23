@@ -96,7 +96,13 @@ mix_dependencies(Config) ->
 -doc "The post-compile hook emits consolidated protocols into the consumer application.".
 -spec consolidated_protocols(config()) -> ok.
 consolidated_protocols(Config) ->
-    eval(Config, "consolidated_protocols").
+    eval(Config, "consolidated_protocols"),
+    Ebin = filename:join([lib_dir(Config), "exerl_test", "ebin"]),
+    % Protocols of dependencies are consolidated like the builtin ones
+    ?assert(filelib:is_regular(filename:join(Ebin, "Elixir.Plug.Exception.beam"))),
+    % Hex is on the code path of rebar once a Mix dependency was built. It is not part
+    % of the project, and Mix may have installed a build of it made by another Elixir.
+    ?assertEqual([], filelib:wildcard(filename:join(Ebin, "Elixir.Hex.*.beam"))).
 
 -doc "Remove consolidated copies when a dependency changes a protocol into a regular module.".
 -spec stale_dependency_protocol(config()) -> ok.

@@ -57,10 +57,15 @@ do(State) ->
             DepPaths = [rebar_app_info:ebin_dir(App) || App <- Deps],
             remove_stale_protocols(OutDir, DepPaths),
 
-            % Through adding the code path (which has previously been updated with
-            % Elixir's paths), this will also consolidate the builtin protocols.
+            % Elixir's own applications are added for the builtin protocols, in case
+            % Elixir is not a dependency. The rest of the code path is left out: Mix
+            % archives such as Hex and the plugins of rebar are not part of the project,
+            % and a protocol built by another Elixir may not even be readable.
             Paths = lists:uniq(
-                [rebar_app_info:ebin_dir(A) || A <- ProjectApps ++ Deps] ++ code:get_path()
+                [
+                    exerl_util:ensure_string(rebar_app_info:ebin_dir(A))
+                 || A <- ProjectApps ++ Deps
+                ] ++ elixir_paths()
             ),
             Protos = lists:uniq(?Protocol:extract_protocols(Paths)),
 
@@ -95,6 +100,14 @@ do(State) ->
 
             {ok, State}
     end.
+
+elixir_paths() ->
+    [
+        filename:join(Dir, "ebin")
+     || App <- [elixir, eex, ex_unit, iex, logger, mix],
+        Dir <- [code:lib_dir(App)],
+        is_list(Dir)
+    ].
 
 remove_stale_protocols(OutDir, DepPaths) ->
     DepProtocols = ?Protocol:extract_protocols(DepPaths),
