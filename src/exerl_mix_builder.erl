@@ -6,6 +6,15 @@
 
 -spec build(rebar_app_info:t()) -> ok.
 build(AppInfo) ->
+    case exerl_prv_compile:built(AppInfo) of
+        true ->
+            % Rebar's second pass over the dependencies, see exerl_prv_compile
+            ok;
+        false ->
+            do_build(AppInfo)
+    end.
+
+do_build(AppInfo) ->
     % Elixir's "require" expects the respective modules to be loaded
     % already. To ensure this, we just force-load all modules that we just
     % compiled.

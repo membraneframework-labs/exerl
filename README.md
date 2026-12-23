@@ -39,6 +39,13 @@ release that Elixir was built for.
 
 Elixir files can be placed in the `src` directory.
 
+Dependencies are built in dependency order, whichever tool builds them. Rebar itself
+builds every Mix dependency before the first rebar dependency
+([rebar3#2419](https://github.com/erlang/rebar3/issues/2419)), which breaks a Mix
+dependency that needs an Erlang one while it compiles. Exerl therefore replaces the
+`compile` provider with one that builds the dependencies in order and then hands over
+to rebar's provider.
+
 Mix projects used as Git dependencies or local `_checkouts` are prepared
 automatically before rebar discovers their dependencies. Exerl uses Hex's package
 builder to generate `hex_metadata.config` (the package's `metadata.config`) and a

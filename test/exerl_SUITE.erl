@@ -6,6 +6,7 @@
 -export([suite/0, all/0, init_per_suite/1, end_per_suite/1]).
 -export([
     compiled_sources/1,
+    dependency_order/1,
     mix_dependencies/1,
     consolidated_protocols/1,
     stale_dependency_protocol/1,
@@ -23,6 +24,7 @@ suite() ->
 all() ->
     [
         compiled_sources,
+        dependency_order,
         mix_dependencies,
         consolidated_protocols,
         stale_dependency_protocol,
@@ -57,8 +59,8 @@ init_per_suite(Config) ->
     ),
     select_elixir(Project),
     Rebar = os:find_executable("rebar3"),
-    run(Rebar, ["compile"], Project),
-    [{project, Project}, {rebar, Rebar} | Config].
+    Output = run_output(Rebar, ["compile"], Project, []),
+    [{project, Project}, {rebar, Rebar}, {compile_output, Output} | Config].
 
 -spec end_per_suite(config()) -> ok.
 end_per_suite(_Config) ->
@@ -68,6 +70,23 @@ end_per_suite(_Config) ->
 -spec compiled_sources(config()) -> ok.
 compiled_sources(Config) ->
     eval(Config, "compiled_sources").
+
+-doc "Build a dependency after the ones it depends on, whichever tool builds them.".
+-spec dependency_order(config()) -> ok.
+dependency_order(Config) ->
+    Output = ?config(compile_output, Config),
+    Position = fun(App) ->
+        {match, [{Start, _}]} = re:run(Output, "Compiling " ++ App ++ "\\b"),
+        Start
+    end,
+    % Mix dependencies that depend on telemetry, which Rebar builds
+    lists:foreach(
+        fun(App) -> ?assert(Position("telemetry") < Position(App)) end,
+        ["thousand_island", "plug", "bandit", "phoenix"]
+    ),
+    % Mix dependencies among each other
+    ?assert(Position("thousand_island") < Position("bandit")),
+    ?assert(Position("plug") < Position("phoenix")).
 
 -doc "Build both Rebar and Mix dependencies and generate loadable OTP applications.".
 -spec mix_dependencies(config()) -> ok.
@@ -198,6 +217,10 @@ run(Executable, Args, Dir) ->
     run(Executable, Args, Dir, []).
 
 run(Executable, Args, Dir, Env) ->
+    _ = run_output(Executable, Args, Dir, Env),
+    ok.
+
+run_output(Executable, Args, Dir, Env) ->
     ct:pal("Running ~ts ~p in ~ts", [Executable, Args, Dir]),
     Port = open_port(
         {spawn_executable, Executable},
@@ -228,7 +251,7 @@ collect_output(Port, Acc) ->
             Output = iolist_to_binary(lists:reverse(Acc)),
             ct:pal("~ts", [Output]),
             case Status of
-                0 -> ok;
+                0 -> Output;
                 _ -> ct:fail({command_failed, Status})
             end
     end.

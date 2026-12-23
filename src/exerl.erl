@@ -32,7 +32,8 @@ init(State) ->
 
     State1 = rebar_state:prepend_compilers(State, [exerl_elixir_compiler]),
     State2 = rebar_state:add_project_builder(State1, mix, exerl_mix_builder),
-    {ok, State3} = exerl_prv_consolidate:init(State2),
+    {ok, State2a} = exerl_prv_compile:init(State2),
+    {ok, State3} = exerl_prv_consolidate:init(State2a),
     {ok, State4} = exerl_dep:init(State3),
     {ok, State5} = exerl_prv_iex:init(State4),
 
