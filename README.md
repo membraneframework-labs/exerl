@@ -30,6 +30,13 @@ Add the plugin to your `rebar.config` and configure it:
 ]}.
 ```
 
+The version of the `ex` dependency is a requirement in the sense of `~>`: `"1.17"`
+selects the newest release of Elixir 1, starting from 1.17.0, and `"1.17.2"` the newest
+patch release of 1.17. A prerelease is only selected if the requirement names one, as
+in `"1.20.0-rc.1"`. Use `{ex, {tag, "v1.17.3"}}` for one exact version. Exerl downloads
+the build of that version for the running OTP release, or for the newest older OTP
+release that Elixir was built for.
+
 Elixir files can be placed in the `src` directory.
 
 Mix projects used as Git dependencies or local `_checkouts` are prepared

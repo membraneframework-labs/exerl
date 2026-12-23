@@ -2,14 +2,14 @@
 
 -export([
     parse/1,
+    name/1,
     version/1,
     tag/1,
+    otp_version/1,
     url/1,
     sha256sum/1,
-
-    get_releases/1
-    % find_newest_version/0,
-    % find_newest_version/1
+    is_release/1,
+    is_prerelease/1
 ]).
 
 -export_type([t/0]).
@@ -25,22 +25,19 @@
 }).
 -opaque t() :: #build{}.
 
-get_releases(Builds) ->
-    OtpVersion = list_to_integer(erlang:system_info(otp_release)),
-
-    Builds = exerl_dep_builds:builds(Builds),
-
-    % Filter out all different otp versions and prereleases
-    [
-        Build
-     || Build <- Builds,
-        Build#build.otp_version =:= OtpVersion,
-        not is_prerelease(Build#build.version_raw)
-    ].
-
+name(#build{name = N}) -> N.
 version(#build{version = V}) -> V.
 tag(#build{version_raw = N}) -> N.
+otp_version(#build{otp_version = V}) -> V.
 sha256sum(#build{sha256sum = S}) -> S.
+
+-doc "Whether the build is of a tagged version, as opposed to a branch like `v1.19`.".
+-spec is_release(t()) -> boolean().
+is_release(#build{version = {{_, _, _}, _}}) -> true;
+is_release(#build{}) -> false.
+
+-spec is_prerelease(t()) -> boolean().
+is_prerelease(#build{version = {_, {Pre, _}}}) -> Pre =/= [].
 
 url(B) ->
     list_to_binary(["https://builds.hex.pm/builds/elixir/", B#build.name, ".zip"]).
@@ -74,7 +71,6 @@ expand_record(Build = #build{name = RefOtp}) ->
             case rebar_semver:parse_version(VersionRaw) of
                 {ok, Version} ->
                     {true, Build#build{
-                        name = Ref,
                         version = Version,
                         version_raw = Ref,
                         otp_version = binary_to_integer(Otp)
@@ -86,21 +82,3 @@ expand_record(Build = #build{name = RefOtp}) ->
         _ ->
             false
     end.
-
-is_prerelease(Version) ->
-    [VersionWithoutBuild | _] = binary:split(Version, <<"+">>),
-    binary:match(VersionWithoutBuild, <<"-">>) =/= nomatch.
-
-% find_newest_version() ->
-%     find_newest_version([]).
-%
-% find_newest_version(VersionPrefix) ->
-%     Releases = get_releases(),
-%     hd(
-%         lists:sort(
-%             fun(#{version := L}, #{version := R}) ->
-%                 L > R
-%             end,
-%             [R || R = #{version := V} <- Releases, lists:prefix(VersionPrefix, V)]
-%         )
-%     ).

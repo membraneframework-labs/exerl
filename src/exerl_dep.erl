@@ -12,6 +12,8 @@
     make_vsn/2
 ]).
 
+-export([build_for_tag/2]).
+
 % Lock format: version as a string
 
 -behaviour(rebar_resource_v2).
@@ -62,11 +64,7 @@ do_download(TmpDir, AppInfo, State, Builds) ->
     {?RES, Name, tag, Tag} = lock(AppInfo, Builds),
     rebar_api:debug("Ensuring that tag ~s is cached", [Tag]),
 
-    [Build | _] = [
-        B
-     || B <- exerl_dep_builds:builds(Builds),
-        exerl_dep_build:tag(B) =:= Tag
-    ],
+    Build = build_for_tag(Tag, Builds),
 
     Path = ensure_pkg(State, Build),
     rebar_api:debug("Downloaded precompiled Elixir to ~s", [Path]),
@@ -142,46 +140,77 @@ find_matching({tag, Tag}, _Builds) ->
 find_matching(Requirement, Builds) ->
     {ok, Req} = rebar_semver:parse_constraint(list_to_binary("~> " ++ Requirement)),
     rebar_api:debug("Trying to find release from requirement ~s", [Requirement]),
-    Builds1 = matching_builds(Req, exerl_dep_builds:builds(Builds)),
-    Builds2 =
-        case Builds1 of
-            [] ->
-                % Refresh stale builds cache once before failing.
-                matching_builds(Req, exerl_dep_builds:builds(exerl_dep_builds:update(Builds)));
-            _ ->
-                Builds1
+    % A prerelease is only wanted when the requirement names one. The upper bound of
+    % `~>` does not rule them out: 1.20.0-rc.1 sorts below 1.20.0, so it matches "1.19.5".
+    AllowPre = lists:member($-, Requirement),
+    Matching = select(
+        fun(Build) ->
+            exerl_dep_build:is_release(Build) andalso
+                (AllowPre orelse not exerl_dep_build:is_prerelease(Build)) andalso
+                rebar_semver:match(exerl_dep_build:version(Build), Req)
         end,
+        Builds
+    ),
 
-    case Builds2 of
+    case Matching of
         [] ->
-            error(no_matching_builds);
+            error({no_matching_builds, Requirement});
         _ ->
             ok
     end,
 
     [BestMatch | _] = lists:sort(
         fun(Lhs, Rhs) ->
-            rebar_semver:cmp(exerl_dep_build:version(Lhs), exerl_dep_build:version(Rhs)) =:= gt
+            rebar_semver:cmp(exerl_dep_build:version(Lhs), exerl_dep_build:version(Rhs)) =/= lt
         end,
-        Builds2
+        Matching
     ),
 
     {tag, exerl_dep_build:tag(BestMatch)}.
 
-matching_builds(Requirement, Builds) ->
-    [
-        Build
-     || Build <- Builds,
-        rebar_semver:match(exerl_dep_build:version(Build), Requirement)
-    ].
+-doc """
+The build of a tag for the running OTP release, or for the newest older one that
+Elixir was built for.
+""".
+-spec build_for_tag(binary(), exerl_dep_builds:t()) -> exerl_dep_build:t().
+build_for_tag(Tag, Builds) ->
+    case select(fun(Build) -> exerl_dep_build:tag(Build) =:= Tag end, Builds) of
+        [] ->
+            error({no_build_for_otp, Tag, erlang:system_info(otp_release)});
+        Matching ->
+            [Newest | _] = lists:sort(
+                fun(Lhs, Rhs) ->
+                    exerl_dep_build:otp_version(Lhs) >= exerl_dep_build:otp_version(Rhs)
+                end,
+                Matching
+            ),
+            Newest
+    end.
+
+% The builds that the running OTP release can load and that pass the filter. The
+% cached list is refreshed once before giving up, as it may be older than the build.
+select(Filter, Builds) ->
+    OtpVersion = list_to_integer(erlang:system_info(otp_release)),
+    Select = fun(All) ->
+        [
+            Build
+         || Build <- All,
+            exerl_dep_build:otp_version(Build) =< OtpVersion,
+            Filter(Build)
+        ]
+    end,
+    case Select(exerl_dep_builds:builds(Builds)) of
+        [] ->
+            Select(exerl_dep_builds:builds(exerl_dep_builds:update(Builds)));
+        Selected ->
+            Selected
+    end.
 
 -spec ensure_pkg(rebar_state:t(), exerl_dep_build:t()) -> file:filename_all().
 ensure_pkg(State, Build) ->
     CacheDir = cache_dir(State),
 
-    Tag = exerl_dep_build:tag(Build),
-
-    Dest = list_to_binary(["elixir-", Tag, ".ez"]),
+    Dest = list_to_binary(["elixir-", exerl_dep_build:name(Build), ".ez"]),
     DestPath = filename:join(CacheDir, Dest),
 
     case filelib:is_regular(DestPath) of
