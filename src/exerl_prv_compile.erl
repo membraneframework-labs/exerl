@@ -15,6 +15,12 @@ access to the state, so the order cannot be fixed from within the builder.
 Rebar's provider still goes through the same dependencies afterwards, as the list of
 dependencies to build cannot be taken out of the state. That pass finds its own
 dependencies up to date. `built/1` lets a project builder skip the ones built here.
+
+Finally, the provider reads the application file each project builder generated. A
+project builder cannot return what it built, so rebar keeps describing such an
+application by what was known before the build. For a package from Hex that is the
+version as a binary and no applications it depends on, which `rebar3 release` cannot
+work with when it runs in the same command as the build.
 """.
 
 -export([
@@ -60,13 +66,13 @@ do(State) ->
             State1 = build_deps(Deps, State),
             put(?BUILT, [rebar_app_info:name(AppInfo) || AppInfo <- Deps]),
             try
-                rebar_prv_compile:do(State1)
+                read_app_files(rebar_prv_compile:do(State1))
             after
                 erase(?BUILT)
             end;
         false ->
             % Rebar orders the dependencies it builds itself by analysing their sources.
-            rebar_prv_compile:do(State)
+            read_app_files(rebar_prv_compile:do(State))
     end.
 
 -doc "Whether this provider built the dependency during the command that is running.".
@@ -127,6 +133,45 @@ runs([AppInfo | _] = Deps) ->
     Kind = has_project_builder(AppInfo),
     {Run, Rest} = lists:splitwith(fun(Dep) -> has_project_builder(Dep) =:= Kind end, Deps),
     [Run | runs(Rest)].
+
+read_app_files({ok, State}) ->
+    Deps = [read_app_file(AppInfo) || AppInfo <- rebar_state:all_deps(State)],
+    Apps = [read_app_file(AppInfo) || AppInfo <- rebar_state:project_apps(State)],
+    {ok, rebar_state:project_apps(rebar_state:all_deps(State, Deps), Apps)};
+read_app_files(Error) ->
+    Error.
+
+read_app_file(AppInfo) ->
+    case has_project_builder(AppInfo) andalso rebar_app_info:app_file(AppInfo) of
+        false ->
+            AppInfo;
+        undefined ->
+            AppInfo;
+        AppFile ->
+            update_from_details(AppInfo, AppFile, rebar_config:consult_app_file(AppFile))
+    end.
+
+% The same fields rebar fills in when it discovers an application that is built already.
+update_from_details(AppInfo, AppFile, [{application, _Name, Details}]) ->
+    Vsn = proplists:get_value(vsn, Details),
+    Setters = [
+        {fun rebar_app_info:app_file/2, AppFile},
+        {fun rebar_app_info:app_details/2, Details},
+        {fun rebar_app_info:vsn/2, Vsn},
+        {fun rebar_app_info:original_vsn/2, Vsn},
+        {fun rebar_app_info:applications/2, proplists:get_value(applications, Details, [])},
+        {
+            fun rebar_app_info:included_applications/2,
+            proplists:get_value(included_applications, Details, [])
+        },
+        {
+            fun rebar_app_info:optional_applications/2,
+            proplists:get_value(optional_applications, Details, [])
+        }
+    ],
+    lists:foldl(fun({Set, Value}, Acc) -> Set(Acc, Value) end, AppInfo, Setters);
+update_from_details(AppInfo, _AppFile, _Other) ->
+    AppInfo.
 
 has_project_builder(AppInfo) ->
     Type = rebar_app_info:project_type(AppInfo),

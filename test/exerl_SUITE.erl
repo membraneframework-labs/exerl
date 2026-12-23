@@ -8,6 +8,7 @@
     compiled_sources/1,
     dependency_order/1,
     fresh_mix_home/1,
+    release_from_clean/1,
     mix_dependencies/1,
     consolidated_protocols/1,
     stale_dependency_protocol/1,
@@ -27,6 +28,7 @@ all() ->
         compiled_sources,
         dependency_order,
         fresh_mix_home,
+        release_from_clean,
         mix_dependencies,
         consolidated_protocols,
         stale_dependency_protocol,
@@ -87,6 +89,25 @@ fresh_mix_home(Config) ->
     ?assertMatch([_], filelib:wildcard(filename:join([Home("mix"), "archives", "hex-*"]))),
     Lib = filename:join([Project, "_build", "default", "lib"]),
     ?assert(filelib:is_regular(filename:join([Lib, "plug", "ebin", "plug.app"]))).
+
+-doc """
+A release is assembled by the command that builds the Mix dependencies, with their
+versions and the applications they depend on.
+""".
+-spec release_from_clean(config()) -> ok.
+release_from_clean(Config) ->
+    Project = prepare_project("fresh_mix_home", "release_from_clean", Config),
+    run(?config(rebar, Config), ["release"], Project),
+    Release = filename:join([Project, "_build", "default", "rel", "fresh_mix_home"]),
+    {ok, [{release, _, _, Apps}]} = file:consult(
+        filename:join([Release, "releases", "0.0.1", "fresh_mix_home.rel"])
+    ),
+    ?assertEqual({plug, "1.19.2"}, lists:keyfind(plug, 1, Apps)),
+    % Applications only plug depends on
+    lists:foreach(
+        fun(App) -> ?assert(lists:keymember(App, 1, Apps)) end,
+        [plug_crypto, mime, telemetry, elixir]
+    ).
 
 -doc "Build both Rebar and Mix dependencies and generate loadable OTP applications.".
 -spec mix_dependencies(config()) -> ok.
@@ -161,10 +182,13 @@ release(Config) ->
 
 % Copy a consumer project from the data directory and make it use this checkout of exerl.
 prepare_project(Name, Config) ->
+    prepare_project(Name, Name, Config).
+
+prepare_project(FixtureName, Name, Config) ->
     Source = proplists:get_value(source, ?MODULE:module_info(compile)),
     Root = filename:dirname(filename:dirname(Source)),
     Project = filename:join(?config(priv_dir, Config), Name),
-    Fixture = filename:join(?config(data_dir, Config), Name),
+    Fixture = filename:join(?config(data_dir, Config), FixtureName),
     filelib:fold_files(
         Fixture,
         ".*",
